@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Afterglow: Jet Run • Python</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#100f28;color:white;font: bold 14px Arial,sans-serif;overflow:hidden}canvas{width:100vw;height:100dvh;display:block}
+header,footer,#message{position:absolute;left:0;width:100%;display:flex;align-items:center;justify-content:center}
+header{top:0;padding:3vh 4vw;justify-content:space-between;background:linear-gradient(#090b23aa,transparent)}
+.logo{font-size:clamp(15px,2vw,32px);font-style:italic;letter-spacing:.06em;display:flex;gap:10px;align-items:center}
+svg{width:1.7em;fill:#ffb651}
+.stats{display:flex;gap:4vw}small{display:block;font:700 11px monospace;letter-spacing:.16em;color:#c4d5fa;margin-bottom:4px}
+b{font:italic 900 clamp(18px,2vw,32px) Arial;font-variant-numeric:tabular-nums}#score{color:#ffda75}
+footer{bottom:0;gap:2.6vw;padding:5vh 1vw 3vh;background:linear-gradient(transparent,#070921ef);flex-wrap:wrap;font-size:clamp(11px,1vw,16px)}
+kbd{display:inline-block;min-width:1.9em;text-align:center;padding:.38em;border:1px solid #ffffff60;border-bottom-width:3px;border-radius:5px;background:#181b39;font:bold 1em monospace;margin-right:3px}
+#message{bottom:12%;flex-direction:column;gap:9px;text-shadow:0 2px 5px #130b2d;font-size:clamp(13px,1.3vw,20px)}
+button{background:#ffcf69;color:#1a1531;border:none;border-radius:7px;box-shadow:0 4px #db7842;padding:13px 27px;font:bold 15px Arial;letter-spacing:.08em;cursor:pointer}
+#flash{position:absolute;top:19%;width:100%;text-align:center;font:italic 900 24px Arial;text-shadow:0 2px 5px #21173a}
+@media(max-width:650px){.logo{font-size:12px;gap:3px}.stats{gap:3vw}small{font-size:9px}footer{gap:8px}#message{bottom:16%}}
+@media(max-height:530px){#message{bottom:14%;gap:4px}button{padding:6px 16px}footer{padding-bottom:1vh}}
+
+body{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+header,#flash,footer{pointer-events:none}
+#message{text-align:center;padding:0 12px}
+#controls{position:absolute;inset:0;pointer-events:none;display:none}
+#controls button{pointer-events:auto;position:absolute;min-height:46px;min-width:48px;background:#101531da;color:white;border:1px solid #ffffff66;border-radius:24px;box-shadow:none;padding:10px 16px}
+#pause{left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom))}
+#boost{right:max(16px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom))}
+#boost[aria-pressed=true]{background:#ffcf69;color:#151933}
+#tip{display:none;position:absolute;top:29%;width:100%;text-align:center;text-shadow:0 1px 6px #111333;font-size:14px;pointer-events:none}
+#restart{color:white;background:#161934ce;box-shadow:none;border:1px solid #ffffff55}
+#restart[hidden]{display:none}
+@media(any-pointer:coarse),(max-width:900px){
+ footer{display:none}
+ body.flying #controls,body.flying #tip{display:block}
+ #start{min-height:46px}
+ #message{bottom:9%}
+ #flash{font-size:18px}
+}
+@media(max-height:530px){
+ #message{bottom:5%;flex-flow:row wrap}
+ #tip{top:23%}
+ #flash{top:24%}
+}
+@media(max-width:480px){.logo{font-size:0}.logo svg{width:34px}.stats{width:78%;justify-content:space-between}}
+#hint{background:#101531cc;padding:8px 14px;border-radius:9px;line-height:1.35}
+</style></head>
+<body>
+<canvas aria-label="Third-person jet flight through golden rings over the ocean"></canvas>
+<header><div class="logo"><svg viewBox="0 0 64 38"><path d="M0 3h24l8 9 8-9h24L51 14H39l-7 8-7-8H13zm17 16h7l8 9 8-9h7L32 37z"/></svg>AFTERGLOW</div>
+<div class="stats"><div><small>LEVEL</small><b id="level">1 / 3</b></div><div><small>RINGS</small><b id="score">0</b></div><div><small>TIME</small><b id="time">1:00</b></div><div><small>KM/H</small><b id="speed">540</b></div></div></header>
+<div id="flash"></div>
+<div id="message"><span id="hint">Collect as many rings as you can in 60 seconds.</span><button disabled id="start">SPACE &nbsp; ▶ &nbsp; LAUNCH</button><button id="restart" hidden>Restart level</button></div>
+<div id="tip">Tap the gold ring or drag anywhere to steer</div>
+<div id="controls"><button id="pause" aria-label="Pause">Ⅱ</button><button id="boost" aria-pressed="false">» BOOST</button></div>
+<footer><span>Tap a ring or drag</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> Steer</span><span><kbd>Shift</kbd> Boost</span><span><kbd>P</kbd> Pause</span><span><kbd>R</kbd> Restart level</span></footer>
+<script>
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+let w,h,u;
+function resize(){
+ const d=Math.min(devicePixelRatio,2);
+ w=innerWidth;h=innerHeight;u=Math.min(h,w*.92);
+ canvas.width=w*d;canvas.height=h*d;c.setTransform(d,0,0,d,0,0)
+}
+resize();onresize=resize;
+
+const mobile=matchMedia('(any-pointer:coarse),(max-width:900px)');
+let view,x,y,vx,vy,z,travel,boost;
+function project(i,d){
+ const scale=u/(1+d*1.8), [a,b]=view.gates[i];
+ return {X:w/2+(a-x)*scale,Y:h*.64-.22*u*(1-scale/u)+(b-y)*scale,R:view.radius*scale}
+}
+function poly(color,...p){c.fillStyle=color;c.beginPath();for(let i=0;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.closePath();c.fill()}
+function grad(a,b,...colors){let g=c.createLinearGradient(0,a,0,b);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g}
+function disk(x,y,r,color){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
+function scene(){
+ let horizon=h*.48-y*u*.14,sun=w*.69-x*u*.06;
+ c.fillStyle=grad(0,horizon,'#141940','#50478c','#ca6298','#ff926c','#ffda87');c.fillRect(0,0,w,horizon+1);
+ for(let i=0;i<85;i++)disk((i*137.6%101)/101*w,(i*i%97)/97*h*.29,.4+i%3*.3,'#fff9');
+ let r=u*.118,sy=horizon-r*.95;
+ c.shadowColor='#ffbd54';c.shadowBlur=45;disk(sun,sy,r,grad(sy-r,sy+r,'#fffcc9','#ffdd67','#ff8868'));c.shadowBlur=0;
+ for(let i=0;i<7;i++){let a=(i-1)*.15*r,b=Math.sqrt(r*r-a*a);c.fillStyle='#fa8775';c.fillRect(sun-b,sy+a,b*2,1+i*.8)}
+ c.fillStyle=grad(horizon,h,'#ed8897','#665498','#323977','#151c48','#0c102e');c.fillRect(0,horizon,w,h);
+ for(let i=0;i<230;i++){
+ let a=(i*37%231)/231;
+ c.fillStyle=i%2?'#ffe08b88':'#ffac8b66';c.fillRect(sun+Math.sin(i*43.13+travel*2)*u*(.04+a*.12),horizon+a*a*u*.46,u*.06*(1-a),1+a*2)
+ }
+ for(let j=0;j<3;j++){
+ let p=[-10,horizon];
+ for(let i=-8;i<=90;i++){
+ let a=i/80,amp=.02+Math.pow(Math.abs(a-.55)*2,2)*.22;
+ let height=amp*(.62+.21*Math.sin(i*.49+j*3)+.11*Math.cos(i*1.72+j)+.06*Math.sin(i*9))-.029*j;
+ p.push(a*w-x*u*.09*(j+1),horizon-u*height)
+ }
+ c.save();c.beginPath();c.rect(0,0,w,horizon+1);c.clip();poly(['#a25782','#623f79','#332b60'][j],...p,w+20,horizon);c.restore()
+ }
+ for(let i=0;i<340;i++){
+ let a=((i*71%341)/341+travel*.32)%1;
+ c.fillStyle=i%4?'#fda6cd42':'#afcbff77';c.fillRect(((i*.618%1-.5)*1.8*(.7+a)+.5)*w-x*u*a,horizon+a*a*h*.65,u*a*.08,1.2*a)
+ }
+}
+function ring(i,d){
+ const {X,Y,R}=project(i,d);
+ c.save();c.translate(X,Y);c.globalAlpha=Math.max(.15,1-(i)*.29);
+ function arc(r,width,color,a=0,b=7){c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.arc(0,0,r,a,b);c.stroke()}
+ c.shadowBlur=14;c.shadowColor='#ff9c26';arc(R,R*.16,'#f78329');c.shadowBlur=0;
+ arc(R,R*.085,'#fff39c');
+ for(let j=0;j<12;j++){let a=j*Math.PI/6;arc(R*1.14,R*.033,'#fff7cd',a-.13,a+.13)}
+ if(i===0)for(let j=0;j<4;j++){c.rotate(Math.PI/2);poly('#fff',-R*.09,-R*1.36,R*.09,-R*1.36,0,-R*1.2)}
+ c.restore()
+}
+// Show the jet's current alignment at the depth of the active ring.
+function aim(){
+ const scale=u/(1+z*1.8);
+ c.save();c.translate(w/2,h*.64-.22*u*(1-scale/u));
+ c.shadowColor='#0a193b';c.shadowBlur=4;
+ const aligned=view.aligned;
+ const color=aligned?'#65ffdd':'white';
+ disk(0,0,3,color);c.fillStyle=color;
+ for(let i=0;i<4;i++){c.rotate(Math.PI/2);c.fillRect(6,-1,6,2)}
+ c.restore()
+}
+function jet(){
+ c.save();c.translate(w/2,h*.64);c.scale(u/760,u/760);c.rotate(vx*.4);c.translate(0,vy*6);
+ for(let dir of [-1,1]){
+ c.save();c.scale(dir,1);
+ poly('#fcf8ff88',146,3,150,3,295,180,288,180);
+ poly('#191931',6,-30,47,-6,151,1,152,7,49,18,22,25,0,20);
+ poly('#a9b6d6',10,-28,149,1,62,9,18,4);
+ poly('#f9e0cc',14,-29,150,0,148,2,22,-20);
+ poly('#49547e',37,-13,97,1,55,5);
+ poly('#ff6846',111,-7,150,0,150,6,129,7);
+ disk(149,2,3,dir===1?'#70ffed':'#ff5353');
+ poly('#222744',14,-5,48,-66,55,-64,48,13,22,20);
+ poly('#879ac3',20,-7,48,-66,51,-63,39,2);
+ poly('#ff7049',41,-51,48,-66,55,-64,53,-51);
+ poly('#252843',12,6,85,24,89,30,20,26);
+ poly('#97a6cf',20,7,85,24,43,21);
+ c.restore()
+ }
+ poly('#414969',-34,18,-23,-17,-11,-38,0,-45,11,-38,23,-17,34,18,0,30);
+ poly('#152440',-15,-19,-10,-36,0,-43,10,-36,15,-19);
+ poly('#7be3fc',-11,-29,-7,-37,0,-40,7,-36,10,-30,0,-34);
+ poly('#c9d2ea',-17,-16,0,-21,17,-16,0,24);
+ for(let a of [-19,19]){
+ disk(a,17,16,'#13142a');disk(a,17,13,'#526080');disk(a,17,11,'#121127');
+ let len=52+boost*110+Math.sin(travel*65)*5;
+ poly(grad(17,len,'#fffcde','#ff7143bb','#fd497400'),a-10,17,a+10,17,a*1.3,len);
+ c.shadowColor='#ff622e';c.shadowBlur=20;disk(a,17,9,'#ff9243');disk(a,17,6,'#fffad6');c.shadowBlur=0
+ }
+ c.restore()
+}
+const keys=new Set(), queue=[];
+let finger=null,busy=false,failed=false;
+function draw(){
+ if(!view)return;
+ ({x,y,vx,vy,z,travel,boost}=view);
+ scene();
+ for(let i=3;i>=0;i--)ring(i,view.gates[i][2]);
+ jet();
+ if(view.mode==='fly')aim()
+}
+onresize=()=>{finger=null;resize();draw();if(view?.mode==='fly')send('up')};
+function render(next){
+ const {mode,level,scores,hits,passed,remaining,hit,flash}=next;
+ if(mode!==view?.mode){
+  keys.clear();finger=null;
+  document.body.classList.toggle('flying',mode==='fly');
+  $('restart').hidden=mode!=='paused';
+  $('message').style.display=mode==='fly'?'none':'flex';
+  const total=scores.reduce((sum,v)=>sum+v,0);
+  $('hint').textContent={
+   ready:'3 levels • 60 seconds each. Collect as many rings as you can!',
+   paused:'Level '+(level+1)+' paused',
+   between:'Level '+(level+1)+' complete • '+hits+' of '+passed+' rings • '+total+' total',
+   done:'All 3 levels complete! '+total+' rings total ('+scores.join(' + ')+')'
+  }[mode]||'';
+  const action={ready:'LEVEL 1',paused:'RESUME',between:'LEVEL '+(level+2),done:'PLAY AGAIN'};
+  $('start').disabled=false;
+  $('start').textContent=(mobile.matches?'▶  ':'SPACE  ▶  ')+(action[mode]||'')
+ }
+ view=next;
+ $('boost').setAttribute('aria-pressed',String(view.turbo));
+ $('level').textContent=(level+1)+' / 3';
+ $('score').textContent=hits;
+ $('time').textContent=Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0');
+ $('speed').textContent=view.speed;
+ $('tip').style.visibility=flash>0||passed>1?'hidden':'visible';
+ $('flash').style.display=flash>0?'block':'none';
+ $('flash').textContent=hit?'RING '+hits+'  ✓':'MISSED';
+ $('flash').style.color=hit?'#acffed':'#fff';
+ draw()
+}
+// Keep one request in flight, coalescing consecutive drag samples.
+function send(action,...args){
+ if(action==='drag'&&queue.at(-1)?.[0]==='drag')queue.pop();
+ queue.push([action,...args]);sync()
+}
+async function sync(){
+ if(busy||failed)return;
+ busy=true;
+ const start=performance.now();
+ try{
+  const response=await fetch('/frame',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({session:view?.session,events:queue.splice(0,128)})});
+  if(!response.ok)throw Error(response.status);
+  render(await response.json())
+ }catch(error){
+  failed=true;
+  document.body.classList.remove('flying');
+  $('message').style.display='flex';
+  $('hint').textContent='Connection lost or session expired. Check the Python server.';
+  $('restart').hidden=true;$('start').disabled=false;
+  $('start').textContent='Reload';$('start').onclick=()=>location.reload();
+  console.error(error)
+ }
+ busy=false;
+ if(queue.length)sync();
+ else if(view?.mode==='fly')schedule(start)
+}
+let timer;
+function schedule(start){
+ clearTimeout(timer);
+ timer=setTimeout(()=>{if(view.mode==='fly')sync()},Math.max(0,33-performance.now()+start))
+}
+for(const name of ['start','pause','restart','boost'])$(name).onclick=()=>send(name);
+canvas.onpointerdown=e=>{
+ if(view?.mode!=='fly'||finger||e.button!==0)return;
+ canvas.setPointerCapture(e.pointerId);
+ finger={id:e.pointerId,left:e.clientX,top:e.clientY};
+ send('down',(e.clientX-w/2)/u,(e.clientY-h*.64)/u,44/u,view.passed)
+};
+canvas.onpointermove=e=>{
+ if(finger?.id!==e.pointerId||Math.hypot(e.clientX-finger.left,e.clientY-finger.top)<6)return;
+ send('drag',(e.clientX-w/2)/u,(e.clientY-h*.64)/u)
+};
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(finger?.id===e.pointerId){finger=null;send('up')}
+};
+onkeydown=e=>{
+ const k=e.code;
+ if(!view||e.repeat)return;
+ if(k.startsWith('Arrow')||k==='Space')e.preventDefault();
+ if(k==='KeyR'){keys.clear();send('restart')}
+ else if(k==='KeyP')send('pause');
+ else if(k==='Space')send('start');
+ else if(view.mode==='fly'&&/^(Arrow(Up|Down|Right|Left)|Key[WASD]|Shift(Left|Right))$/.test(k)){
+  keys.add(k);send('keys',...keys)
+ }
+};
+onkeyup=e=>{if(keys.delete(e.code))send('keys',...keys)};
+onblur=()=>{keys.clear();if(view?.mode==='fly')send('blur')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)onblur()});
+sync();
+</script></body></html>
